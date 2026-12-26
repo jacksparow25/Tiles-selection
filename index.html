@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Tile Diary</title>
+<script src="app-config.js"></script>
+<script src="capacitor-bridge.js"></script>
+<style>
+:root{--bg:#f5f3f0;--card:#fff;--text:#1d1b19;--mute:#6d6760;--line:#e3ded7;--acc:#b4532a;--on:#fff;--bad:#b3261e;--r:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1417;--card:#192126;--text:#e9edef;--mute:#9aa6ad;--line:#2b363d;--acc:#f08a5d;--on:#20100a;--bad:#ff8a80}}
+*{box-sizing:border-box}
+.hidden{display:none !important}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px}
+h1{font-size:22px;margin:0;flex:1}h2{font-size:18px;margin:0 0 12px}h3{font-size:17px;margin:0}
+main,#settingsScreen{max-width:1100px;margin:auto;padding:8px 16px calc(150px + env(safe-area-inset-bottom))}
+.btn,input,select,textarea{min-height:48px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;padding:10px 14px}
+.btn{font-weight:600;cursor:pointer;transition:transform .12s,opacity .2s}.btn:active{transform:scale(.97)}.btn:disabled{opacity:.5}
+.pri{background:var(--acc);border-color:var(--acc);color:var(--on)}.danger{color:var(--bad)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{width:100%;font-weight:400}
+input[type=checkbox]{width:24px;min-height:24px;accent-color:var(--acc)}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:12px}label input,label select,label textarea{margin-top:4px;color:var(--text);font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.mute{color:var(--mute);font-size:14px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}.grid .card{margin:0}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px}.chips .btn{white-space:nowrap;min-height:44px}
+.photo{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r);border:0;padding:0;margin-bottom:10px;background:var(--line);display:block;cursor:pointer;overflow:hidden;color:var(--mute);font:inherit}
+.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.total{font-size:26px;font-weight:800;color:var(--acc)}
+.badge{display:inline-block;background:var(--acc);color:var(--on);border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));z-index:6}
+nav .btn{flex:1;border-color:transparent}nav .btn.on{background:var(--acc);color:var(--on)}
+#addBtn{position:fixed;right:16px;bottom:calc(80px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 6px 20px #0005;border-radius:99px;padding:12px 20px}
+dialog{width:min(560px,94vw);max-height:92vh;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--text);padding:16px;overflow:auto}
+dialog[open]{animation:up .18s ease-out}@keyframes up{from{opacity:0;transform:translateY(12px)}}
+dialog::backdrop{background:#000a}
+#viewImg{width:100%;border-radius:var(--r);display:block;margin-bottom:12px}
+#toast{position:fixed;left:16px;right:16px;bottom:90px;margin:auto;max-width:420px;background:var(--text);color:var(--bg);border-radius:var(--r);padding:12px;text-align:center}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:10px 0}.bar div{height:100%;width:0;background:var(--acc)}
+#updCard .btn{width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1 id="title">Tile Diary</h1><button class="btn" id="settingsBtn">Settings</button></header>
+
+<main id="home">
+  <section id="tab-tiles">
+    <div class="card"><label>Calculate total for<select id="areaSel"></select></label><div class="mute" id="areaInfo"></div></div>
+    <input id="search" type="search" placeholder="Search tile or shop" aria-label="Search tile or shop">
+    <label style="margin-top:12px">Sort<select id="sortSel"><option value="new">Newest first</option><option value="low">Lowest total first</option><option value="shop">By shop</option></select></label>
+    <div class="chips" id="chips"></div>
+    <div class="grid" id="tileList"></div>
+  </section>
+  <section id="tab-shops" class="hidden"><div class="grid" id="shopList"></div></section>
+  <section id="tab-area" class="hidden">
+    <div class="card">
+      <h2>Add a room</h2>
+      <label>Room name<input id="rName" placeholder="Hall, Kitchen, Bedroom"></label>
+      <div class="row"><label>Length (feet)<input id="rL" type="number" inputmode="decimal" min="0"></label><label>Width (feet)<input id="rW" type="number" inputmode="decimal" min="0"></label></div>
+      <label>Or square feet<input id="rS" type="number" inputmode="decimal" min="0"></label>
+      <button class="btn pri" id="roomSave" style="width:100%">Add room</button>
+    </div>
+    <div id="roomList"></div>
+    <div class="card"><label>Extra tiles for cutting and breakage (%)<input id="waste" type="number" inputmode="decimal" min="0" max="50"></label></div>
+  </section>
+</main>
+
+<div id="settingsScreen" class="hidden">
+  <button class="btn" id="settingsBackBtn" style="margin-bottom:12px">Back</button>
+  <div class="card">
+    <h2>Backup</h2>
+    <p class="mute">Data stays only in this phone. Save a backup often. Removing the app deletes the data.</p>
+    <div class="row"><button class="btn pri" id="expBtn">Save backup</button><button class="btn" id="impBtn">Restore backup</button></div>
+    <input type="file" id="impFile" class="hidden" accept=".json,application/json">
+  </div>
+  <div class="card" id="updCard">
+    <h2>App update</h2>
+    <div class="mute" id="updVer"></div>
+    <p id="updMsg"></p>
+    <div class="bar hidden" id="updBarWrap"><div id="updBar"></div></div>
+    <button class="btn" id="updCheckBtn">Check for updates</button>
+    <button class="btn pri hidden" id="updInstallBtn">Install update</button>
+    <label class="row" style="margin-top:12px"><input type="checkbox" id="updAuto" style="flex:0 0 24px"><span>Check when app opens</span></label>
+    <details><summary class="btn">Update link (advanced)</summary><input id="updUrl" type="url" aria-label="Update link" style="margin-top:8px"></details>
+  </div>
+</div>
+
+<button class="btn pri" id="addBtn">+ Add tile</button>
+<nav><button class="btn on" data-tab="tiles">Tiles</button><button class="btn" data-tab="shops">Shops</button><button class="btn" data-tab="area">My area</button></nav>
+
+<dialog id="tileDlg">
+  <h2 id="tileHead">Add tile</h2>
+  <div class="photo" id="tPrev">No photo</div>
+  <div class="row" style="margin-bottom:12px"><button class="btn" data-pick="tile" data-cam="1">Take photo</button><button class="btn" data-pick="tile">Gallery</button></div>
+  <label>Shop<select id="tShop"></select></label>
+  <button class="btn" id="tNewShop" style="width:100%;margin-bottom:12px">+ New shop</button>
+  <label>Tile name or code<input id="tName"></label>
+  <label>Tile size<input id="tSize" placeholder="2 x 2 ft"></label>
+  <div class="row"><label>Price (₹)<input id="tPrice" type="number" inputmode="decimal" min="0"></label><label>Price is for<select id="tUnit"><option value="sqft">1 square foot</option><option value="box">1 box</option></select></label></div>
+  <label id="tBoxRow">Square feet in 1 box<input id="tBox" type="number" inputmode="decimal" min="0"></label>
+  <label>Note<textarea id="tNote" rows="2"></textarea></label>
+  <div class="card" id="tCalc"></div>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn pri" id="tSave">Save</button></div>
+  <button class="btn danger" id="tDel" style="width:100%;margin-top:8px">Delete tile</button>
+</dialog>
+
+<dialog id="shopDlg">
+  <h2 id="shopHead">New shop</h2>
+  <div class="photo" id="sPrev">No shop photo</div>
+  <div class="row" style="margin-bottom:12px"><button class="btn" data-pick="shop" data-cam="1">Take photo</button><button class="btn" data-pick="shop">Gallery</button></div>
+  <label>Shop name<input id="sName"></label>
+  <label>Phone number<input id="sPhone" type="tel"></label>
+  <label>Address or note<textarea id="sNote" rows="2"></textarea></label>
+  <div class="card"><div class="mute" id="sLoc"></div><div class="row" style="margin-top:8px"><button class="btn" id="sLocBtn">Save current location</button><button class="btn" id="sLocDel">Remove</button></div></div>
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn pri" id="sSave">Save shop</button></div>
+  <button class="btn danger" id="sDel" style="width:100%;margin-top:8px">Delete shop</button>
+</dialog>
+
+<dialog id="viewDlg"><img id="viewImg" alt="Full photo"><button class="btn pri" data-close style="width:100%">Close</button></dialog>
+<input type="file" id="camFile" class="hidden" accept="image/*" capture="environment">
+<input type="file" id="galFile" class="hidden" accept="image/*">
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+'use strict';
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+var tt;function say(m){var t=$('toast');var d=document.querySelector('dialog[open]');(d||document.body).appendChild(t);t.textContent=m;t.classList.remove('hidden');clearTimeout(tt);tt=setTimeout(function(){t.classList.add('hidden')},3500)}
+function num(v){var n=parseFloat(v);return n>0&&isFinite(n)?n:0}
+function r2(n){return Math.round(n*100)/100}
+function money(n){return '₹'+Math.round(n).toLocaleString('en-IN')}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
+function get(k,d){try{var v=localStorage.getItem('tile_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}}
+function put(k,v){try{localStorage.setItem('tile_'+k,JSON.stringify(v))}catch(e){}}
+
+var tiles=[],shops=[],rooms=get('rooms',[]),waste=get('waste',10),area=get('area','all'),filter='',db=null,draft={},shopDraft={},pickFor='',fromTile=false;
+
+function openDb(){return new Promise(function(res,rej){var q=indexedDB.open('tilediary',1);q.onupgradeneeded=function(){q.result.createObjectStore('tiles',{keyPath:'id'});q.result.createObjectStore('shops',{keyPath:'id'})};q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})}
+function all(s){return new Promise(function(res,rej){var q=db.transaction(s).objectStore(s).getAll();q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})}
+function write(s,fn){return new Promise(function(res,rej){var t=db.transaction(s,'readwrite');fn(t.objectStore(s));t.oncomplete=res;t.onerror=t.onabort=function(){say('Could not save. Phone storage may be full.');rej(t.error)}})}
+
+function baseArea(){var r=rooms.filter(function(x){return x.id===area})[0];return r?r.sqft:rooms.reduce(function(a,x){return a+x.sqft},0)}
+function calc(t){var need=r2(baseArea()*(1+num(waste)/100));if(!need||!t.price)return null;
+  if(t.unit==='box'){if(!t.box)return null;var n=Math.ceil(need/t.box-1e-9);return{need:need,boxes:n,total:n*t.price}}
+  return{need:need,total:need*t.price}}
+function priceText(t){return t.price?money(t.price)+(t.unit==='box'?' / box of '+t.box+' sq ft':' / sq ft'):'No price'}
+function calcHtml(t){var c=calc(t);if(!c)return '<div class="mute">'+(baseArea()?'Enter price to see total.':'Add rooms in "My area" to see total.')+'</div>';
+  return '<div class="total">'+money(c.total)+'</div><div class="mute">for '+c.need+' sq ft'+(c.boxes?' · '+c.boxes+' boxes':'')+'</div>'}
+function shopOf(id){return shops.filter(function(s){return s.id===id})[0]}
+function pic(src,alt,none){return src?'<button class="photo" data-view aria-label="See '+esc(alt)+' photo"><img src="'+esc(src)+'" alt="'+esc(alt)+'"></button>':(none?'<div class="photo"></div>':'')}
+function hasLoc(s){return s&&typeof s.lat==='number'&&typeof s.lng==='number'}
+
+function render(){
+  if(area!=='all'&&!rooms.some(function(r){return r.id===area}))area='all';
+  $('areaSel').innerHTML='<option value="all">Whole home (all rooms)</option>'+rooms.map(function(r){return '<option value="'+esc(r.id)+'">'+esc(r.name)+'</option>'}).join('');$('areaSel').value=area;
+  var b=baseArea();$('areaInfo').textContent=b?r2(b)+' sq ft + '+num(waste)+'% extra = '+r2(b*(1+num(waste)/100))+' sq ft':'No rooms yet. Add them in "My area".';
+  if(filter&&!shopOf(filter))filter='';
+  $('chips').innerHTML=shops.length?[{id:'',name:'All shops'}].concat(shops).map(function(s){return '<button class="btn'+(filter===s.id?' pri':'')+'" data-shop="'+esc(s.id)+'">'+esc(s.name)+'</button>'}).join(''):'';
+  var q=$('search').value.trim().toLowerCase(),sort=$('sortSel').value;
+  var list=tiles.filter(function(t){var s=shopOf(t.shop);return(!filter||t.shop===filter)&&(!q||(t.name+' '+(s?s.name:'')).toLowerCase().indexOf(q)>=0)});
+  var tot=function(t){var c=calc(t);return c?c.total:Infinity},sn=function(t){var s=shopOf(t.shop);return s?s.name:'~'};
+  list.sort(function(a,c){return sort==='low'?tot(a)-tot(c)||0:sort==='shop'?sn(a).localeCompare(sn(c)):c.created-a.created});
+  var best=list.length>1?Math.min.apply(null,list.map(tot)):Infinity;
+  $('tileList').innerHTML=list.map(function(t){var s=shopOf(t.shop);return '<article class="card" data-id="'+esc(t.id)+'">'+pic(t.photo,t.name,true)+
+    (tot(t)===best&&isFinite(best)?'<span class="badge">Lowest total</span>':'')+'<h3>'+esc(t.name)+'</h3><div class="mute">'+esc(s?s.name:'No shop')+(t.size?' · '+esc(t.size):'')+'</div><div>'+priceText(t)+'</div>'+calcHtml(t)+
+    (t.note?'<div class="mute">'+esc(t.note)+'</div>':'')+'<button class="btn" data-edit style="width:100%;margin-top:10px">Edit</button></article>'}).join('')||'<div class="card">No tiles here. Tap "+ Add tile".</div>';
+  $('shopList').innerHTML=shops.map(function(s){var n=tiles.filter(function(t){return t.shop===s.id}).length;return '<article class="card" data-id="'+esc(s.id)+'">'+pic(s.photo,s.name)+'<h3>'+esc(s.name)+'</h3><div class="mute">'+n+' tile'+(n===1?'':'s')+(s.phone?' · '+esc(s.phone):'')+'</div>'+(s.note?'<div class="mute">'+esc(s.note)+'</div>':'')+
+    '<div class="row" style="margin-top:10px">'+(hasLoc(s)?'<button class="btn pri" data-map>Open map</button>':'')+'<button class="btn" data-tiles>Tiles</button><button class="btn" data-edit>Edit</button></div></article>'}).join('')||'<div class="card">No shops yet. Tap "+ Add shop".</div>';
+  $('roomList').innerHTML=rooms.map(function(r){return '<div class="card row" data-id="'+esc(r.id)+'"><div style="flex:2"><h3>'+esc(r.name)+'</h3><label style="margin:4px 0 0">Square feet<input type="number" inputmode="decimal" min="0" data-sq value="'+r.sqft+'"></label></div><button class="btn danger" data-del style="flex:0">Delete</button></div>'}).join('')+(rooms.length?'<div class="card"><b>Total: '+r2(rooms.reduce(function(a,x){return a+x.sqft},0))+' sq ft</b></div>':'');
+}
+
+var tab='tiles';
+function show(t){tab=t;['tiles','shops','area'].forEach(function(n){$('tab-'+n).classList.toggle('hidden',n!==t)});
+  document.querySelectorAll('nav .btn').forEach(function(b){b.classList.toggle('on',b.dataset.tab===t)});
+  $('addBtn').textContent=t==='shops'?'+ Add shop':'+ Add tile';$('addBtn').classList.toggle('hidden',t==='area');scrollTo(0,0)}
+function settings(on){$('settingsScreen').classList.toggle('hidden',!on);$('home').classList.toggle('hidden',on);document.querySelector('nav').classList.toggle('hidden',on);$('settingsBtn').classList.toggle('hidden',on);$('title').textContent=on?'Settings':'Tile Diary';$('addBtn').classList.toggle('hidden',on||tab==='area');scrollTo(0,0)}
+window.appGoSettings=function(){settings(true)};
+window.appBack=function(){if(!$('settingsScreen').classList.contains('hidden')){settings(false);return true}if(tab!=='tiles'){show('tiles');return true}return false};
+
+/* two-tap confirm */
+function sure(btn){if(btn.dataset.sure){delete btn.dataset.sure;btn.textContent=btn.dataset.txt;return true}btn.dataset.sure=1;btn.dataset.txt=btn.textContent;btn.textContent='Tap again to delete';setTimeout(function(){if(btn.dataset.sure){delete btn.dataset.sure;btn.textContent=btn.dataset.txt}},3000);return false}
+
+function preview(id,src,none){$(id).innerHTML=src?'<img src="'+esc(src)+'" alt="Photo">':none}
+function shopOptions(sel){$('tShop').innerHTML='<option value="">No shop</option>'+shops.map(function(s){return '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>'}).join('');$('tShop').value=sel||''}
+function readTile(){return{id:draft.id||uid(),created:draft.created||Date.now(),photo:draft.photo||'',shop:$('tShop').value,name:$('tName').value.trim(),size:$('tSize').value.trim(),price:num($('tPrice').value),unit:$('tUnit').value,box:num($('tBox').value),note:$('tNote').value.trim()}}
+function live(){$('tBoxRow').classList.toggle('hidden',$('tUnit').value!=='box');$('tCalc').innerHTML=calcHtml(readTile())}
+function openTile(t){draft=t?Object.assign({},t):{};$('tileHead').textContent=t?'Edit tile':'Add tile';preview('tPrev',draft.photo,'No photo');shopOptions(t?t.shop:filter);
+  $('tName').value=draft.name||'';$('tSize').value=draft.size||'';$('tPrice').value=draft.price||'';$('tUnit').value=draft.unit||'sqft';$('tBox').value=draft.box||'';$('tNote').value=draft.note||'';$('tDel').classList.toggle('hidden',!t);live();$('tileDlg').showModal();$('tileDlg').scrollTop=0}
+function locText(){$('sLoc').textContent=hasLoc(shopDraft)?'Location saved: '+shopDraft.lat.toFixed(5)+', '+shopDraft.lng.toFixed(5):'No location saved.';$('sLocDel').classList.toggle('hidden',!hasLoc(shopDraft))}
+function openShop(s,inTile){fromTile=!!inTile;shopDraft=s?Object.assign({},s):{id:uid()};$('shopHead').textContent=s?'Edit shop':'New shop';preview('sPrev',shopDraft.photo,'No shop photo');
+  $('sName').value=shopDraft.name||'';$('sPhone').value=shopDraft.phone||'';$('sNote').value=shopDraft.note||'';$('sDel').classList.toggle('hidden',!s);$('sLocBtn').disabled=false;locText();$('shopDlg').showModal();$('shopDlg').scrollTop=0}
+
+$('sLocBtn').onclick=function(){if(!navigator.geolocation)return say('Location is not available on this device.');var d=shopDraft,b=this;b.disabled=true;$('sLoc').textContent='Finding location…';
+  navigator.geolocation.getCurrentPosition(function(p){if(d!==shopDraft)return;b.disabled=false;d.lat=p.coords.latitude;d.lng=p.coords.longitude;locText()},
+  function(e){if(d!==shopDraft)return;b.disabled=false;locText();say(e.code===1?'Allow location for this app in phone settings.':'Could not find location. Turn on GPS and try again.')},{enableHighAccuracy:true,timeout:20000,maximumAge:30000})};
+$('sLocDel').onclick=function(){delete shopDraft.lat;delete shopDraft.lng;locText()};
+$('sSave').onclick=function(){var s=shopDraft;s.name=$('sName').value.trim();s.phone=$('sPhone').value.trim();s.note=$('sNote').value.trim();if(!s.name)return say('Enter the shop name.');
+  write('shops',function(o){o.put(s)}).then(function(){var i=shops.findIndex(function(x){return x.id===s.id});if(i<0)shops.push(s);else shops[i]=s;$('shopDlg').close();if(fromTile){shopOptions(s.id)}render()})};
+$('sDel').onclick=function(){if(!sure(this))return;var id=shopDraft.id;write('shops',function(o){o.delete(id)}).then(function(){shops=shops.filter(function(x){return x.id!==id});$('shopDlg').close();render();say('Shop deleted. Its tiles are kept.')})};
+$('tSave').onclick=function(){var t=readTile();if(!t.name)return say('Enter the tile name or code.');if(t.unit==='box'&&t.price&&!t.box)return say('Enter square feet in 1 box.');
+  write('tiles',function(o){o.put(t)}).then(function(){var i=tiles.findIndex(function(x){return x.id===t.id});if(i<0)tiles.push(t);else tiles[i]=t;$('tileDlg').close();render();say('Saved.')})};
+$('tDel').onclick=function(){if(!sure(this))return;var id=draft.id;write('tiles',function(o){o.delete(id)}).then(function(){tiles=tiles.filter(function(x){return x.id!==id});$('tileDlg').close();render()})};
+$('tNewShop').onclick=function(){openShop(null,true)};
+['tPrice','tUnit','tBox'].forEach(function(i){$(i).addEventListener('input',live)});
+
+function shrink(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),i=new Image();i.onload=function(){var k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=function(){URL.revokeObjectURL(u);rej()};i.src=u})}
+['camFile','galFile'].forEach(function(id){$(id).onchange=function(){var f=this.files[0],who=pickFor,d=who==='tile'?draft:shopDraft;this.value='';if(!f)return;
+  shrink(f).then(function(src){if(d!==(who==='tile'?draft:shopDraft))return;d.photo=src;preview(who==='tile'?'tPrev':'sPrev',src,'')}).catch(function(){say('Could not read this photo.')})}});
+
+document.addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;var c=b.closest('[data-id]'),id=c&&c.dataset.id;
+  if(b.dataset.tab)show(b.dataset.tab);
+  else if(b.hasAttribute('data-close'))b.closest('dialog').close();
+  else if(b.dataset.pick){pickFor=b.dataset.pick;$(b.dataset.cam?'camFile':'galFile').click()}
+  else if(b.hasAttribute('data-shop')){filter=b.dataset.shop;render()}
+  else if(b.hasAttribute('data-view')){$('viewImg').src=b.querySelector('img').src;$('viewDlg').showModal()}
+  else if(b.hasAttribute('data-map')){var s=shopOf(id);window.open('https://www.google.com/maps/search/?api=1&query='+s.lat+','+s.lng,'_blank')}
+  else if(b.hasAttribute('data-tiles')){filter=id;$('search').value='';show('tiles');render()}
+  else if(b.hasAttribute('data-edit')){if(tab==='shops')openShop(shopOf(id));else openTile(tiles.filter(function(t){return t.id===id})[0])}
+  else if(b.hasAttribute('data-del')){if(sure(b)){rooms=rooms.filter(function(r){return r.id!==id});put('rooms',rooms);render()}}
+});
+$('addBtn').onclick=function(){if(tab==='shops')openShop();else openTile()};
+$('settingsBtn').onclick=function(){settings(true)};$('settingsBackBtn').onclick=function(){settings(false)};
+$('areaSel').onchange=function(){area=this.value;put('area',area);render()};
+$('search').oninput=render;$('sortSel').onchange=render;
+$('roomSave').onclick=function(){var sq=num($('rS').value)||r2(num($('rL').value)*num($('rW').value));if(!sq)return say('Enter length and width, or square feet.');
+  rooms.push({id:uid(),name:$('rName').value.trim()||'Room '+(rooms.length+1),sqft:sq});put('rooms',rooms);['rName','rL','rW','rS'].forEach(function(i){$(i).value=''});render()};
+$('roomList').addEventListener('change',function(e){if(!e.target.hasAttribute('data-sq'))return;var id=e.target.closest('[data-id]').dataset.id;rooms.forEach(function(r){if(r.id===id)r.sqft=num(e.target.value)});put('rooms',rooms);render()});
+$('waste').value=waste;$('waste').onchange=function(){waste=Math.min(50,num(this.value));this.value=waste;put('waste',waste);render()};
+
+$('expBtn').onclick=function(){var u=URL.createObjectURL(new Blob([JSON.stringify({app:'tilediary',tiles:tiles,shops:shops,rooms:rooms,waste:waste})],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='tile-diary-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000)};
+$('impBtn').onclick=function(){$('impFile').click()};
+$('impFile').onchange=function(){var f=this.files[0];this.value='';if(!f)return;f.text().then(function(x){var j=JSON.parse(x);if(!j||j.app!=='tilediary')throw 0;
+  var str=function(v){return String(v==null?'':v)},photo=function(v){return /^data:image\//.test(v)?v:''};
+  var S=(j.shops||[]).map(function(s){var o={id:str(s.id),name:str(s.name),phone:str(s.phone),note:str(s.note),photo:photo(s.photo)};if(hasLoc(s)){o.lat=s.lat;o.lng=s.lng}return o});
+  var T=(j.tiles||[]).map(function(t){return{id:str(t.id),created:+t.created||0,shop:str(t.shop),name:str(t.name),size:str(t.size),price:num(t.price),unit:t.unit==='box'?'box':'sqft',box:num(t.box),note:str(t.note),photo:photo(t.photo)}});
+  return write('shops',function(o){S.forEach(function(s){o.put(s)})}).then(function(){return write('tiles',function(o){T.forEach(function(t){o.put(t)})})}).then(function(){
+    (j.rooms||[]).forEach(function(r){var n={id:str(r.id),name:str(r.name),sqft:num(r.sqft)},i=rooms.findIndex(function(y){return y.id===n.id});if(i<0)rooms.push(n);else rooms[i]=n});
+    put('rooms',rooms);waste=Math.min(50,num(j.waste));put('waste',waste);$('waste').value=waste;return load()}).then(function(){say('Backup restored.')})}).catch(function(){say('This is not a Tile Diary backup file.')})};
+
+function load(){return Promise.all([all('tiles'),all('shops')]).then(function(r){tiles=r[0];shops=r[1];render()})}
+function theme(){var d=matchMedia('(prefers-color-scheme: dark)').matches;if(window.nativeTheme)window.nativeTheme(d?'#0f1417':'#f5f3f0',d)}
+theme();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
+openDb().then(function(d){db=d;return load()}).catch(function(){say('Storage could not open. Close and open the app again.')});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+<script id="aiboxHead">(function HEAD_CLIENT(){
+  if(window.__aiboxHead)return;window.__aiboxHead=1;
+  var C=window.APP_CONFIG||{},m=/github\.com\/([^\/\s]+\/[^\/\s]+)\//.exec(C.updateUrl||'');
+  if(!m||!C.version||C.version==='dev')return;
+  var repo=m[1],cur=String(C.version).replace(/^v/i,''),P='aiboxhead_'+repo.replace(/[^\w]/g,'_')+'_';
+  function ls(k,v){try{if(v===undefined)return localStorage.getItem(P+k)||'';if(v==='')localStorage.removeItem(P+k);else localStorage.setItem(P+k,v)}catch(e){}return ''}
+  function cmp(a,b){a=String(a).replace(/^v/i,'').split('.');b=String(b).replace(/^v/i,'').split('.');for(var i=0;i<Math.max(a.length,b.length);i++){var x=parseInt(a[i],10)||0,y=parseInt(b[i],10)||0;if(x!==y)return x>y?1:-1}return 0}
+  function el(t,css,txt){var e=document.createElement(t);if(css)e.style.cssText=css;if(txt!=null)e.textContent=txt;return e}
+  var BASE='font-family:inherit;',BTN='padding:12px 16px;border:0;border-radius:12px;font-size:1rem;font-weight:700;background:var(--accent,#ff9f1c);color:#1a1200;cursor:pointer;';
+  var BTN2='padding:12px 16px;border:1px solid currentColor;border-radius:12px;font-size:1rem;font-weight:700;background:transparent;color:inherit;cursor:pointer;';
+  var box=null,stt=null,tmr=0;
+  function openUrl(u){try{window.open(u,'_blank')}catch(e){location.href=u}}
+  function ready(f){if(document.body)f();else document.addEventListener('DOMContentLoaded',f)}
+  function st(t){if(stt)stt.textContent=t}
+  function done(tag){if(tag)ls('later',tag);clearInterval(tmr);try{if(box)box.remove()}catch(e){}box=null;stt=null}
+  function upd(){var chk=document.getElementById('updCheckBtn');
+    if(!chk){openUrl('https://github.com/'+repo+'/releases/latest');return}
+    st('Checking for the update…');chk.click();var n=0,went=0;clearInterval(tmr);
+    tmr=setInterval(function(){n++;var ins=document.getElementById('updInstallBtn'),mg=document.getElementById('updMsg');
+      if(mg&&mg.textContent)st(mg.textContent);
+      if(ins&&!went&&!ins.classList.contains('hidden')){went=1;ins.click()}
+      if(n===40&&!went)st('Could not start the update here. You can update later from Settings.');
+      if(n>600||!box)clearInterval(tmr)},500)}
+  function show(tag,notes){ready(function(){if(box)return;
+    box=el('div','position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:18px;'+BASE);
+    var card=el('div','background:var(--panel,#171e23);color:var(--text,#e7edf0);border:1px solid var(--line,#2a363e);border-radius:16px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.5)');
+    card.appendChild(el('div','font-size:.7rem;letter-spacing:.06em;opacity:.6;margin-bottom:6px','UPDATE AVAILABLE'));
+    card.appendChild(el('h2','margin:0 0 8px;font-size:1.15rem','A new update is ready'));
+    if(notes){card.appendChild(el('div','font-size:.8rem;opacity:.7;margin-bottom:4px','What is new'));card.appendChild(el('p','margin:0 0 12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere',notes))}
+    stt=el('p','min-height:1.2em;margin:0 0 8px;font-size:.85rem;opacity:.85','');card.appendChild(stt);
+    var row=el('div','display:flex;gap:8px'),b1=el('button',BTN+'flex:1','Update now'),b2=el('button',BTN2+'flex:1','Later');
+    b1.onclick=upd;b2.onclick=function(){done(tag)};box.onclick=function(e){if(e.target===box)done(tag)};
+    row.appendChild(b1);row.appendChild(b2);card.appendChild(row);box.appendChild(card);document.body.appendChild(box)})}
+  function check(force){var au=document.getElementById('updAuto');if(au&&!au.checked)return;
+    if(!force&&Date.now()-(+ls('t')||0)<600000)return;ls('t',String(Date.now()));
+    try{fetch('https://raw.githubusercontent.com/'+repo+'/HEAD/aibox-notice.json?t='+(Date.now()/60000|0),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){
+      var a=j&&j.announce;if(!a||!a.version)return;var tag=String(a.version).replace(/^v/i,'');if(cmp(tag,cur)<=0||ls('later')===tag)return;
+      show(tag,String(a.msg||'').slice(0,600))}).catch(function(){})}catch(e){}}
+  var cat=null;
+  function others(){return((cat&&cat.apps)||[]).filter(function(a){return a&&a.repo&&String(a.repo).toLowerCase()!==repo.toLowerCase()})}
+  function paintBtn(){ready(function(){var card=document.getElementById('updCard'),b=document.getElementById('aiboxMoreBtn');
+    if(!others().length){if(b)b.remove();return}
+    if(!card)return;var label='More apps from '+(cat.owner||'the owner');
+    if(!b){b=el('button','padding:10px 16px;margin:6px',label);b.id='aiboxMoreBtn';b.type='button';b.onclick=more;card.appendChild(b)}else b.textContent=label})}
+  function loadCat(){try{cat=JSON.parse(ls('cat')||'null')}catch(e){cat=null}paintBtn();
+    try{fetch('https://raw.githubusercontent.com/'+repo.split('/')[0]+'/aibox-catalog/HEAD/apps.json?t='+(Date.now()/60000|0),{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.apps)return;cat=j;ls('cat',JSON.stringify(j));paintBtn()}).catch(function(){})}catch(e){}}
+  function grab(a,btn,msg){btn.disabled=true;msg.textContent='Looking for the latest version…';
+    fetch('https://api.github.com/repos/'+a.repo+'/releases/latest',{headers:{'Accept':'application/vnd.github+json'}}).then(function(r){if(!r.ok)throw new Error('none');return r.json()}).then(function(j){
+      var f=(j.assets||[]).filter(function(x){return /\.apk$/i.test(x.name)})[0];if(!f)throw new Error('none');msg.textContent='Downloading '+f.name+'…';
+      return fetch(f.url,{headers:{'Accept':'application/octet-stream'}}).then(function(r){if(!r.ok)throw new Error('dl');return r.blob()}).then(function(bl){
+        var u=URL.createObjectURL(bl),x=document.createElement('a');x.href=u;x.download=f.name;document.body.appendChild(x);x.click();x.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);
+        msg.textContent='Downloaded. Open it from Downloads or the notification and tap Install.'},function(){try{window.open(f.browser_download_url,'_blank')}catch(e){}msg.textContent='Opening the download in your browser…'})})
+    .catch(function(e){msg.textContent=e&&e.message==='none'?'Not available to download yet.':'Could not download. Try again later.'}).then(function(){btn.disabled=false})}
+  function more(){ready(function(){var l=others();if(!l.length||document.getElementById('aiboxMore'))return;
+    var ov=el('div','position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147482500;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:18px;'+BASE);ov.id='aiboxMore';
+    var card=el('div','background:var(--panel,#171e23);color:var(--text,#e7edf0);border:1px solid var(--line,#2a363e);border-radius:16px;padding:16px;max-width:440px;width:100%;max-height:85vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.5)');
+    card.appendChild(el('h2','margin:0 0 10px;font-size:1.1rem','More apps from '+(cat.owner||'the owner')));
+    l.forEach(function(a){var row=el('div','border:1px solid var(--line,#2a363e);border-radius:12px;padding:10px;margin-bottom:8px');
+      row.appendChild(el('div','font-weight:700',a.name||String(a.repo).split('/')[1]));if(a.desc)row.appendChild(el('div','font-size:.8rem;opacity:.75;margin:2px 0 8px',a.desc));
+      var b=el('button',BTN+'padding:8px 14px;font-size:.85rem','Download'),msg=el('div','font-size:.78rem;opacity:.85;margin-top:6px;min-height:1em','');
+      b.onclick=function(){grab(a,b,msg)};row.appendChild(b);row.appendChild(msg);card.appendChild(row)});
+    var x=el('button',BTN2+'width:100%','Close');x.onclick=function(){ov.remove()};card.appendChild(x);ov.onclick=function(e){if(e.target===ov)ov.remove()};
+    ov.appendChild(card);document.body.appendChild(ov)})}
+  window.aiboxHead={check:function(){check(true)},more:more};
+  function start(){loadCat();setTimeout(check,2500);document.addEventListener('visibilitychange',function(){if(!document.hidden)check()})}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start()
+})();</script></body>
+</html>
